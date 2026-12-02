@@ -8,6 +8,35 @@ using size_t = std::size_t;
 
 #include "shadowmem.h"
 
+template<typename T, size_t N>
+class fillable_array {
+  union allow_uninitialized_t {
+    allow_uninitialized_t () : allow_uninitialized() {}
+    struct {} allow_uninitialized;
+    T data[N];
+  } arr;
+  static_assert(sizeof(arr.data) == sizeof(T[N]));
+  static_assert(alignof(arr.data) == alignof(T[N]));
+
+public:
+  template<typename... Args>
+  fillable_array(Args&&... args) {
+    for (auto it = std::begin(arr.data); it != std::end(arr.data); it++) {
+      new (it) T (std::forward<Args>(args)...);
+    }
+  }
+
+  ~fillable_array() {
+    for (auto it = std::begin(arr.data); it != std::end(arr.data); it++) {
+      it->~T();
+    }
+  }
+
+  operator T*() {
+    return arr.data;
+  }
+};
+
 template<typename Value>
 class lazy_alloc_ptr {
   std::atomic<Value*> ptr{nullptr};
@@ -18,11 +47,12 @@ public:
     if (p != nullptr) delete p;
   }
 
-  Value& get() {
+  template <typename... Args>
+  Value& get_or_construct(Args&&... args) {
     Value* p = ptr.load(std::memory_order_acquire);
     if (p != nullptr) return *p;
 
-    Value* new_val = new Value;
+    Value* new_val = new Value(std::forward<Args>(args)...);
     if (ptr.compare_exchange_strong(p, new_val, std::memory_order_release, std::memory_order_acquire)) {
       return *new_val;
     } else {
@@ -37,11 +67,15 @@ class page_table;
 
 template<typename Value, int Width>
 class page_table<Value, Width> {
-  Value table[1 << Width] = {};
+  fillable_array<Value, 1 << Width> table;
 
 public:
-  operator Value*() {
-    return table;
+  template <typename... Args>
+  page_table(Args&&... args) : table(std::forward<Args>(args)...) {}
+
+  template <typename... Args>
+  Value& get_or_construct(uintptr_t idx, Args&&... args) {
+    return table[idx];
   }
 };
 
@@ -50,25 +84,35 @@ class page_table<Value, Width, NextWidths...> {
   lazy_alloc_ptr<page_table<Value, NextWidths...>> table[1 << Width] = {};
 
 public:
-  Value& operator[](uintptr_t idx) {
+  template <typename... Args>
+  page_table(Args&&... args) {}
+
+  template <typename... Args>
+  Value& get_or_construct(uintptr_t idx, Args&&... args) {
     constexpr int nextlevels = (NextWidths + ...);
     size_t tableidx = idx >> nextlevels;
     assert(tableidx >> Width == 0 && "Table index out of bounds") ;
 
     size_t nextidx = idx & (((uintptr_t)1 << nextlevels) - 1);
-    return table[tableidx].get()[nextidx];
+    return table[tableidx].get_or_construct(std::forward<Args>(args)...)
+      .get_or_construct(nextidx, std::forward<Args>(args)...);
   }
 };
 
-template<typename Value, size_t Granularity, int... Widths>
-class shadowmem_pagetable : shadowmem<shadowmem_pagetable<Value, Granularity, Widths...>> {
-  using base = shadowmem<shadowmem_pagetable<Value, Granularity, Widths...>>;
+template<int...> struct IndexWidths {};
+
+template<typename Value, size_t Granularity, typename IndexWidthsPack, typename ConstructorArgsPack = std::tuple<>> class shadowmem_pagetable;
+
+template<typename Value, size_t Granularity, int... Widths, typename... Args>
+class shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>> : shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>> {
+  using base = shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>>;
   page_table<Value, Widths...> pt;
+  std::tuple<Args...> args;
 
 public:
   static constexpr uintptr_t vmem_shadow_granularity = Granularity;
 
-  shadowmem_pagetable() {
+  shadowmem_pagetable(Args... args) : pt(std::forward<Args>(args)...), args(std::forward<Args>(args)...) {
     int total_width = (Widths + ...);
     if (vmem_shadow_granularity << total_width < (uintptr_t)1 << 48) {
       std::clog << "Warning: total page table width (0";
@@ -87,7 +131,8 @@ public:
     #pragma unroll 2
     for (uintptr_t idx = beg_idx; idx != end_idx; idx++) {
       // TODO: smarter walking of page table
-      fn(idx * Granularity, pt[idx]);
+      fn(idx * Granularity, std::apply(&decltype(pt)::template get_or_construct<Args...>,
+          std::tuple_cat(std::make_tuple(pt, idx), args)));
     }
   }
 };

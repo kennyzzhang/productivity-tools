@@ -3,6 +3,7 @@
 #include "driver.h"
 #include "frame_data.h"
 #include "stack.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -42,7 +43,6 @@ int checking_disabled = 0;
 
 // Stack structure for tracking whether the current execution is parallel, i.e.,
 // whether there are any unsynced spawns in the program execution.
-Stack_t<uint8_t> parallel_execution;
 Stack_t<bool> spbags_frame_skipped;
 
 // Storage for old values of stack_low_addr and stack_high_addr, saved when
@@ -57,6 +57,8 @@ Stack_t<uint8_t> switched_stack;
 // calls.
 Stack_t<std::pair<csi_id_t, MAAP_t>> MAAPs;
 Stack_t<unsigned> MAAP_counts;
+
+int level = 0;
 
 // Raise a link-time error if the user attempts to use Cilksan with -static.
 //
@@ -121,129 +123,63 @@ inline void CilkSanImpl_t::complete_sync(unsigned sync_reg) {
 }
 
 //---------------------------------------------------------------
-// Callback functions
+// SPtree functions
 //---------------------------------------------------------------
-void CilkSanImpl_t::do_enter(unsigned num_sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_enter_helper(unsigned num_sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_detach() {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_detach_continue(unsigned sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_loop_iteration_begin(unsigned num_sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_loop_iteration_end() {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_loop_end(unsigned sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_sync(unsigned sync_reg) {
-  return; //TODO: [kzz]
-}
-
-void CilkSanImpl_t::do_leave(unsigned sync_reg) {
-  return; //TODO: [kzz]
-}
 
 void CilkSanImpl_t::record_free(uintptr_t addr, size_t mem_size,
                                 csi_id_t acc_id, MAType_t type) {
   return; //TODO: [kzz]
 }
 
-// Check races on memory [addr, addr+mem_size) with this read access.  Once done
-// checking, update shadow_memory with this new read access.
-__attribute__((always_inline)) void check_races_and_update_with_read(
-    const csi_id_t acc_id, MAType_t type, uintptr_t addr, size_t mem_size,
-    FrameData_t *f, SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
-// Check races on memory [addr, addr+mem_size) with this write access.  Once
-// done checking, update shadow_memory with this new read access.  Very similar
-// to check_races_and_update_with_read function.
-__attribute__((always_inline)) void check_races_and_update_with_write(
-    const csi_id_t acc_id, MAType_t type, uintptr_t addr, size_t mem_size,
-    FrameData_t *f, SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
-// Check races on memory [addr, addr+mem_size) with this memory access.  Once
-// done checking, update shadow_memory with the new access.
-//
-// is_read: whether or not this access reads memory
-// acc_id: ID of the memory-access instruction
-// type: type of memory access, e.g., a read/write, an allocation, a free
-// addr: memory address accessed
-// mem_size: number of bytes accessed, starting at addr
-// f: pointer to current frame on the shadow stack
-// shadow_memory: shadow memory recording memory access information
-template <bool is_read>
-void check_races_and_update(const csi_id_t acc_id, MAType_t type,
-                            uintptr_t addr, size_t mem_size, FrameData_t *f,
-                            SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
-// Check data races on memory [addr, addr+mem_size) with this read access.  Once
-// done checking, update shadow_memory with this new read access.
-__attribute__((always_inline)) void check_data_races_and_update_with_read(
-    const csi_id_t acc_id, MAType_t type, uintptr_t addr, size_t mem_size,
-    FrameData_t *f, const LockSet_t &lockset, SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
-// Check data races on memory [addr, addr+mem_size) with this write access.
-// Once done checking, update shadow_memory with this new read access.  Very
-// similar to check_data_races_and_update_with_read function.
-__attribute__((always_inline)) void check_data_races_and_update_with_write(
-    const csi_id_t acc_id, MAType_t type, uintptr_t addr, size_t mem_size,
-    FrameData_t *f, const LockSet_t &lockset, SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
-// Check for data races on memory [addr, addr+mem_size) with this memory access.
-// Once done checking, update shadow_memory with the new access.
-//
-// is_read: whether or not this access reads memory
-// acc_id: ID of the memory-access instruction
-// type: type of memory access, e.g., a read/write, an allocation, a free
-// addr: memory address accessed
-// mem_size: number of bytes accessed, starting at addr
-// f: pointer to current frame on the shadow stack
-// lockset: set of currently held locks
-// shadow_memory: shadow memory recording memory access information
-template <bool is_read>
-void check_data_races_and_update(const csi_id_t acc_id, MAType_t type,
-                                 uintptr_t addr, size_t mem_size, FrameData_t *f,
-                                 const LockSet_t &lockset,
-                                 SimpleShadowMem &shadow_memory) {
-  return; //TODO: [kzz]
-}
-
 template <MAType_t type>
 void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
                             size_t mem_size, unsigned alignment) {
-  return; //TODO: [kzz]
+  shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
+    auto lca_depth = piston.rmq(entry.strand);
+    auto lca_write_depth = std::min(entry.write_depth, lca_depth);
+    if (__builtin_expect(lca_write_depth % 2 == 1, false)) {
+      std::cout << "Read raced with previous write" << std::endl;
+    }
+    if (lca_depth % 2) {
+      entry.access_depth = std::min(entry.access_depth, lca_depth);
+    } else {
+      entry.strand = piston.end();
+      entry.access_depth = piston.rmq(entry.strand); // TODO [kzz]: optimize this?
+      entry.write_depth = lca_write_depth;
+    }
+  });
 }
 
 template <MAType_t type>
 void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
                              size_t mem_size, unsigned alignment) {
-  return; //TODO: [kzz]
+  shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
+    auto lca_depth = piston.rmq(entry.strand);
+    piston_t::iterator end = piston.end(); // TODO: optimize this?
+    auto end_depth = piston.rmq(end);
+    auto lca_write_depth = std::min(entry.write_depth, lca_depth);
+    auto lca_access_depth = std::min(entry.access_depth, lca_depth);
+
+    if (lca_write_depth % 2 == 1) {
+      std::cout << "Write raced with previous write" << std::endl;
+    } else if (lca_access_depth % 2 == 1) {
+      std::cout << "Write raced with previous read" << std::endl;
+    }
+
+    if (lca_access_depth % 2) {
+      entry.access_depth = lca_access_depth;
+    } else {
+      entry.strand = end;
+      entry.access_depth = end_depth;
+    }
+
+    if (lca_write_depth % 2) {
+      entry.write_depth = lca_write_depth;
+    } else {
+      entry.strand = end;
+      entry.write_depth = end_depth;
+    }
+  });
 }
 
 template void CilkSanImpl_t::do_read<MAType_t::RW>(const csi_id_t id,

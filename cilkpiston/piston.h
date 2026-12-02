@@ -1,3 +1,6 @@
+#ifndef PISTON_H
+#define PISTON_H
+
 #include <cstdint>
 #include <array>
 #include <limits>
@@ -6,9 +9,11 @@
 #include <vector>
 
 class piston_t {
+  using block_bits_t = uint64_t;
+public:
   using idx_t = uint64_t;
   using val_t = int32_t;
-  using block_bits_t = uint64_t;
+private:
 
   static constexpr val_t INFTY = std::numeric_limits<val_t>::max();
   static constexpr size_t block_bits = 8 * sizeof(block_bits_t);
@@ -97,10 +102,11 @@ private:
       .smqbitarray = 0,
       .endval = lastblock.endval,
       .blockmin = INFTY,
+      .refcnt = 0,
       });
 
     val_t prevrightblockmin = lastblock.smq(0);
-    for (int i = 0; i < to_update.size(); i++) {
+    for (size_t i = 0; i < to_update.size(); i++) {
       // TODO: if handling garbage collection, do more complex update
       prevrightblockmin = to_update[i]->blockmin = rightblockmin(i) =
         std::min(prevrightblockmin, to_update[i]->blockmin);
@@ -118,6 +124,7 @@ public:
       .smqbitarray = 0,
       .endval = 0,
       .blockmin = INFTY,
+      .refcnt = 0,
       }}),
     lastblockidx(0),
     lastblocksmq(0),
@@ -150,7 +157,7 @@ public:
   }
 
 
-  __attribute__((noinline)) val_t rmq(iterator beg) const;
+  val_t rmq(iterator beg) const;
 
   void erase(iterator it) {
     //TODO: garbage collection
@@ -179,7 +186,7 @@ public:
 
 #pragma clang attribute push (__attribute__((target("sse4,lzcnt,bmi2"))), apply_to=function)
 // Uses popcnt. ~2.9s
-__attribute__((noinline)) piston_t::val_t piston_t::rmq(iterator beg) const {
+inline piston_t::val_t piston_t::rmq(iterator beg) const {
   const leftblock_t& leftblock = *beg.get_block_it();
   unsigned subidx = beg.get_subidx();
 
@@ -202,12 +209,12 @@ __attribute__((noinline)) piston_t::val_t piston_t::rmq(iterator beg) const {
 }
 #pragma clang attribute pop
 
-std::ostream& operator<<(std::ostream& os, const piston_t::leftblock_t& x) {
+inline std::ostream& operator<<(std::ostream& os, const piston_t::leftblock_t& x) {
   os << x.blockidx << ":" << std::hex << x.smqbitarray << ", " << x.endval << ", " << x.blockmin;
   return os;
 }
 
-std::ostream& operator<<(std::ostream& os, const piston_t& x) {
+inline std::ostream& operator<<(std::ostream& os, const piston_t& x) {
   os << x.lastblock_subidx << std::endl;
   for (auto& leftblock : x.leftblocks) {
     os << leftblock << std::endl;
@@ -220,3 +227,5 @@ std::ostream& operator<<(std::ostream& os, const piston_t& x) {
   os << std::endl;
   return os;
 }
+
+#endif // PISTON_H

@@ -7,9 +7,12 @@
 #include "frame_data.h"
 #include "hypertable.h"
 #include "locksets.h"
+#include "piston.h"
 #include "race_info.h"
 #include "stack.h"
+#include "sptour.h"
 #include <cilk/reducer>
+#include <shadowmem_pagetable.h>
 #include <cstdio>
 #include <unordered_map>
 
@@ -18,13 +21,14 @@ using cilk::reducer_callbacks;
 
 extern bool CILKSAN_INITIALIZED;
 
-// Forward declarations
-class SimpleShadowMem;
+extern int level;
+
+//class SimpleShadowMem
 
 // Top-level class implementing the tool.
 class CilkSanImpl_t {
 public:
-  CilkSanImpl_t() : color_report(ColorizeReports()) {
+  CilkSanImpl_t() : shadow_mem(piston.end(), 0, 0), color_report(ColorizeReports()) {
     CILKSAN_INITIALIZED = true;
   }
   ~CilkSanImpl_t();
@@ -221,22 +225,19 @@ public:
 
   void reduce_local_views();
 
-  // Control-flow actions
-  void do_enter(unsigned num_sync_reg);
-  void do_enter_helper(unsigned num_sync_reg);
-  void do_detach();
-  void do_detach_continue(unsigned sync_reg);
-  void do_loop_begin() { start_new_loop = true; }
-  void do_loop_iteration_begin(unsigned num_sync_reg);
-  void do_loop_iteration_end();
-  void do_loop_end(unsigned sync_reg);
-  bool in_loop() const {
-    return isLoopFrame(frame_stack.head()->frame_data);
+  // SP hooks (should replace control flow actions  below)
+  template <sptype_t nodetype>
+  void advanceto() {
+    DBG_TRACE(CALLBACK, "Advancing to %d\n", ++level);
+    // TODO: assert S or P
+    piston.append_inc();
   }
-  bool handle_loop() const { return in_loop() || start_new_loop; }
-  void do_sync(unsigned sync_reg);
-  void do_return();
-  void do_leave(unsigned sync_reg);
+  template <sptype_t nodetype>
+  void retreatfrom() {
+    DBG_TRACE(CALLBACK, "Retreating from %d\n", level--);
+    // TODO: assert S or P
+    piston.append_dec();
+  }
 
   // Memory actions
   template <MAType_t type>
@@ -353,9 +354,19 @@ private:
   bool lockset_empty = true;
   LockSet_t lockset;
 
+  struct shadow_entry {
+    piston_t::iterator strand;
+    piston_t::val_t write_depth;
+    piston_t::val_t access_depth;
+    shadow_entry(piston_t::iterator strand, piston_t::val_t write_depth, piston_t::val_t access_depth) :
+      strand(strand), write_depth(write_depth), access_depth(access_depth) { }
+  };
+
+  piston_t piston;
+
   // Shadow memory, which maps a memory address to its last reader and writer
   // and allocation.
-  SimpleShadowMem *shadow_memory = nullptr;
+  shadowmem_pagetable<shadow_entry, 4, IndexWidths<16, 16, 16>, std::tuple<piston_t::iterator, piston_t::val_t, piston_t::val_t>> shadow_mem;
 
   // A map keeping track of races found, keyed by the larger instruction address
   // involved in the race.  Races that have same instructions that made the same

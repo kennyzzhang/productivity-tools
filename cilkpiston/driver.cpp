@@ -4,6 +4,7 @@
 #include "driver.h"
 #include "race_info.h"
 #include "stack.h"
+#include "sptour.h"
 #include <csi/csi.h>
 #include <cstdarg>
 #include <cstdio>
@@ -53,8 +54,8 @@ extern int checking_disabled;
 
 // Stack structure for tracking whether the current execution is parallel, i.e.,
 // whether there are any unsynced spawns in the program execution.
-extern Stack_t<uint8_t> parallel_execution;
 extern Stack_t<bool> spbags_frame_skipped;
+Stack_t<int> nesting_depth_since_entry;
 
 // Storage for old values of stack_low_addr and stack_high_addr, saved when
 // entering a cilkified region.
@@ -251,8 +252,6 @@ CILKSAN_API void __csan_func_entry(const csi_id_t func_id,
       first_call = false;
       CilkSanImpl.init();
       enable_instrumentation();
-      // Note that we start executing the program in series.
-      parallel_execution.push_back(0);
       // Push a default value of 0 onto the MAAP_counts stack, in case this
       // function contains get_MAAP calls.
       MAAP_counts.push_back(0);
@@ -288,26 +287,20 @@ CILKSAN_API void __csan_func_entry(const csi_id_t func_id,
               srcloc->name, srcloc->filename, srcloc->line_number);
   });
 
-  // Propagate the parallel-execution state to the child.
-  uint8_t current_pe = parallel_execution.back();
-  // First we push the pe value on function entry.
-  parallel_execution.push_back(current_pe);
-  // We push a second copy to update aggressively on detaches.
-  parallel_execution.push_back(current_pe);
-
   CilkSanImpl.push_stack_frame((uintptr_t)bp, (uintptr_t)sp);
 
+  // TODO: update this funny optimization?
   if (!prop.may_spawn && CilkSanImpl.is_local_synced()) {
     spbags_frame_skipped.push_back(true);
     // Ignore entry calls into non-Cilk functions when the parent frame is
     // synced.
-    enable_instrumentation();
-    return;
+  } else {
+    spbags_frame_skipped.push_back(false);
   }
-  spbags_frame_skipped.push_back(false);
+
+  nesting_depth_since_entry.push_back(0);
 
   // Update the tool for entering a Cilk function.
-  CilkSanImpl.do_enter(prop.num_sync_reg);
   enable_instrumentation();
 }
 
@@ -328,19 +321,19 @@ CILKSAN_API void __csan_func_exit(const csi_id_t func_exit_id,
             func_exit_id, func_id, srcloc->name, srcloc->filename,
             srcloc->line_number);
 
+  if (nesting_depth_since_entry.back()) {
+    DBG_TRACE(CALLBACK, "Oops func\n");
+  }
+  nesting_depth_since_entry.pop();
+
   if (!spbags_frame_skipped.back()) {
     // Update the tool for leaving a Cilk function.
     //
     // NOTE: Technically the sync region that would synchronize any orphaned
     // child tasks is not well defined.  This case should never arise in Cilk
     // programs.
-    CilkSanImpl.do_leave(0);
   }
   spbags_frame_skipped.pop();
-
-  // Pop both local copies of the parallel-execution state.
-  parallel_execution.pop();
-  parallel_execution.pop();
 
   CilkSanImpl.pop_stack_frame();
 
@@ -356,6 +349,7 @@ CILKSAN_API void __csan_func_exit(const csi_id_t func_exit_id,
 CILKSAN_API void __csan_before_loop(const csi_id_t loop_id,
                                     const int64_t trip_count,
                                     const loop_prop_t prop) {
+  fprintf(stderr, "Fancy parallel loop not implemented yet\n");
   if (!prop.is_tapir_loop)
     return;
 
@@ -371,14 +365,10 @@ CILKSAN_API void __csan_before_loop(const csi_id_t loop_id,
   // Push the parallel loop onto the call stack.
   CilkSanImpl.record_call(loop_id, LOOP);
 
-  // Propagate the parallel-execution state to the child.
-  uint8_t current_pe = parallel_execution.back();
-  // First push the pe value on function entry.
-  parallel_execution.push_back(current_pe);
-  // Push an extra copy to the head, to be updated aggressively due to detaches.
-  parallel_execution.push_back(current_pe);
-
-  CilkSanImpl.do_loop_begin();
+  // Advance for the upcoming detach, because detaches are ignored within loop
+  // frames. See comment in __csan_detach for more details.
+  CilkSanImpl.advanceto<sptype_t::p>();
+  CilkSanImpl.advanceto<sptype_t::s>();
 }
 
 // Hook called just after executing a loop.
@@ -393,11 +383,15 @@ CILKSAN_API void __csan_after_loop(const csi_id_t loop_id,
 
   DBG_TRACE(CALLBACK, "__csan_after_loop(%ld)\n", loop_id);
 
-  CilkSanImpl.do_loop_end(sync_reg);
+  // Retreat for , because detaches are ignored within loop
+  // frames. See comment in __csan_detach for more details.
+  // Well, the before_sync call happens after after_loop.
+  // Which kills this idea
+  // TODO: [kzz] fix
 
-  // Pop the parallel-execution state.
-  parallel_execution.pop();
-  parallel_execution.pop();
+  CilkSanImpl.retreatfrom<sptype_t::s>();
+  CilkSanImpl.retreatfrom<sptype_t::p>();
+
 
   // Pop the call off of the call stack.
   CilkSanImpl.record_call_return(loop_id, LOOP);
@@ -467,11 +461,23 @@ __csan_detach(const csi_id_t detach_id, const unsigned sync_reg,
 
   // Update the parallel-execution state to reflect this detach.  Essentially,
   // this notes the change of peer sets.
-  parallel_execution.back() = 1;
 
-  if (!prop.for_tapir_loop_body)
-    // Push the detach onto the call stack.
-    CilkSanImpl.record_call(detach_id, SPAWN);
+  // If detach after detach_continue while in cilk_for, nothing actually
+  // happened between the detach_continue and this detach. Therefore, we don't
+  // need to advance deeper in the SP tree
+  //
+  // Normally:
+  // S-P-S (detach 1)
+  //   '-S (detach_continue 1)
+  //     '-P-S (detach 2)
+  //
+  // But for parallel for:
+  // S-P-S (detach 1)
+  //   '-S (detach 2) // Reuse what used to be detach_continue 1
+  if (prop.for_tapir_loop_body) { return; }
+  nesting_depth_since_entry.back()++;
+  CilkSanImpl.advanceto<sptype_t::p>();
+  CilkSanImpl.advanceto<sptype_t::s>();
 }
 
 // Hook called upon entering the body of a task.
@@ -510,21 +516,7 @@ __csan_task(const csi_id_t task_id, const csi_id_t detach_id,
 
   CilkSanImpl.push_stack_frame((uintptr_t)bp, (uintptr_t)sp);
 
-  if (prop.is_tapir_loop_body && CilkSanImpl.handle_loop()) {
-    CilkSanImpl.do_loop_iteration_begin(prop.num_sync_reg);
-    return;
-  }
-
-  // Propagate the parallel-execution state to the child.
-  uint8_t current_pe = parallel_execution.back();
-  // Push the pe value on function entry.
-  parallel_execution.push_back(current_pe);
-  // Push a second copy to update aggressively on detaches.
-  parallel_execution.push_back(current_pe);
-
-  // Update tool for entering detach-helper function and performing detach.
-  CilkSanImpl.do_enter_helper(prop.num_sync_reg);
-  CilkSanImpl.do_detach();
+  nesting_depth_since_entry.push_back(0);
 }
 
 // Hook called when exiting the body of a task.
@@ -542,19 +534,10 @@ __csan_task_exit(const csi_id_t task_exit_id, const csi_id_t task_id,
   DBG_TRACE(CALLBACK, "__csan_task_exit(%ld, %ld, %ld, %d, %d)\n", task_exit_id,
             task_id, detach_id, sync_reg, prop.is_tapir_loop_body);
 
-  if (prop.is_tapir_loop_body && CilkSanImpl.handle_loop()) {
-    // Update tool for leaving the parallel iteration.
-    CilkSanImpl.do_loop_iteration_end();
-
-    // The parallel-execution state will be popped when the loop terminates.
-  } else {
-    // Update tool for leaving a detach-helper function.
-    CilkSanImpl.do_leave(sync_reg);
-
-    // Pop the parallel-execution state.
-    parallel_execution.pop();
-    parallel_execution.pop();
+  if (nesting_depth_since_entry.back()) {
+    DBG_TRACE(CALLBACK, "Oops task\n");
   }
+  nesting_depth_since_entry.pop();
 
   CilkSanImpl.pop_stack_frame();
 
@@ -583,13 +566,11 @@ __csan_detach_continue(const csi_id_t detach_continue_id,
   // OpenCilk semantics dictate that an implicit sync occurs upon entering the
   // unwind destination of a detach.
   if (prop.is_unwind) {
-    CilkSanImpl.do_sync(sync_reg);
+    // TODO: SP tree does what???
   }
 
-  if (!prop.for_tapir_loop_body) {
-    CilkSanImpl.record_call_return(detach_id, SPAWN);
-    CilkSanImpl.do_detach_continue(sync_reg);
-  }
+  CilkSanImpl.retreatfrom<sptype_t::s>();
+  CilkSanImpl.advanceto<sptype_t::s>();
 
   WHEN_CILKSAN_DEBUG(last_event = NONE);
 }
@@ -609,13 +590,13 @@ CILKSAN_API void __csan_before_sync(csi_id_t sync_id, const unsigned sync_reg) {
   if (!should_check())
     return;
 
-  // Because this is a serial tool, we can safely perform all operations related
-  // to a sync.
-  CilkSanImpl.do_sync(sync_reg);
+  DBG_TRACE(CALLBACK, "__csan_before_sync(%ld, %u)\n", sync_id, sync_reg);
 
-  // Restore the parallel-execution state to that of the function/task entry.
-  if (CilkSanImpl.is_local_synced()) {
-    parallel_execution.back() = parallel_execution.from_back(1);
+
+  while (nesting_depth_since_entry.back()) {
+    CilkSanImpl.retreatfrom<sptype_t::s>();
+    CilkSanImpl.retreatfrom<sptype_t::p>();
+    nesting_depth_since_entry.back()--;
   }
 }
 
