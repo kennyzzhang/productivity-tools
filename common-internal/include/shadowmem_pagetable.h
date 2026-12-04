@@ -50,7 +50,7 @@ public:
   template <typename... Args>
   Value& get_or_construct(Args&&... args) {
     Value* p = ptr.load(std::memory_order_acquire);
-    if (p != nullptr) return *p;
+    if (__builtin_expect(p != nullptr, true)) return *p;
 
     Value* new_val = new Value(std::forward<Args>(args)...);
     if (ptr.compare_exchange_strong(p, new_val, std::memory_order_release, std::memory_order_acquire)) {
@@ -74,6 +74,7 @@ public:
   page_table(Args&&... args) : table(std::forward<Args>(args)...) {}
 
   template <typename... Args>
+  __attribute__((always_inline))
   Value& get_or_construct(uintptr_t idx, Args&&... args) {
     return table[idx];
   }
@@ -88,6 +89,7 @@ public:
   page_table(Args&&... args) {}
 
   template <typename... Args>
+  __attribute__((always_inline))
   Value& get_or_construct(uintptr_t idx, Args&&... args) {
     constexpr int nextlevels = (NextWidths + ...);
     size_t tableidx = idx >> nextlevels;
@@ -124,11 +126,11 @@ public:
   }
 
   template<typename Fn>
-  __attribute__((always_inline))
-  inline void for_each(uintptr_t beg, uintptr_t end, Fn&& fn) {
+//  __attribute__((always_inline)) inline
+  void for_each(uintptr_t beg, uintptr_t end, Fn&& fn) {
     uintptr_t beg_idx = base::floordivgrain(beg);
     uintptr_t end_idx = base::ceildivgrain(end);
-    #pragma unroll 2
+//    #pragma unroll 2
     for (uintptr_t idx = beg_idx; idx != end_idx; idx++) {
       // TODO: smarter walking of page table
       fn(idx * Granularity, std::apply(&decltype(pt)::template get_or_construct<Args...>,

@@ -66,6 +66,7 @@ private:
   val_t lastblocksmq;
   std::vector<std::list<leftblock_t>::iterator> to_update;
   std::array<val_t, 65> rightblockmins;
+  val_t endval;
 
   // Invariants:
   // assert(std::advance(leftblocks.begin(), i)->blockidx == i); // will change when garbage collection is implemented
@@ -128,14 +129,20 @@ public:
       }}),
     lastblockidx(0),
     lastblocksmq(0),
-    to_update() {
+    to_update(),
+    endval(0) {
     std::fill(rightblockmins.begin(), rightblockmins.end(), INFTY);
+  }
+
+  val_t get_endval() {
+    return endval;
   }
 
   void append_inc() {
     auto& lastblock = *std::prev(leftblocks.end());
     lastblock.smqbitarray |= 1ull << (block_bits - 1 - lastblock_subidx);
     lastblock.endval++;
+    endval++;
     lastblocksmq = lastblock.smq(0);
     if (++lastblock_subidx >= block_bits) {
       extend_leftblocks();
@@ -146,6 +153,7 @@ public:
     auto& lastblock = *std::prev(leftblocks.end());
     lastblock.smqbitarray &= lastblock.smqbitarray - 1;
     lastblock.endval--;
+    endval--;
     lastblocksmq = lastblock.smq(0);
     if (++lastblock_subidx >= block_bits) {
       extend_leftblocks();
@@ -184,8 +192,7 @@ public:
 //#pragma clang attribute push (__attribute__((target("bmi2"))), apply_to=function)
 // Uses bzhi/shlx. ~8.9s
 
-#pragma clang attribute push (__attribute__((target("sse4,lzcnt,bmi2"))), apply_to=function)
-// Uses popcnt. ~2.9s
+//#pragma clang attribute push (__attribute__((target("sse4,lzcnt,bmi2"))), apply_to=function)
 inline piston_t::val_t piston_t::rmq(iterator beg) const {
   const leftblock_t& leftblock = *beg.get_block_it();
   unsigned subidx = beg.get_subidx();
@@ -207,7 +214,7 @@ inline piston_t::val_t piston_t::rmq(iterator beg) const {
 
   return ret;
 }
-#pragma clang attribute pop
+//#pragma clang attribute pop
 
 inline std::ostream& operator<<(std::ostream& os, const piston_t::leftblock_t& x) {
   os << x.blockidx << ":" << std::hex << x.smqbitarray << ", " << x.endval << ", " << x.blockmin;

@@ -144,7 +144,7 @@ void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
       entry.access_depth = std::min(entry.access_depth, lca_depth);
     } else {
       entry.strand = piston.end();
-      entry.access_depth = piston.rmq(entry.strand); // TODO [kzz]: optimize this?
+      entry.access_depth = piston.get_endval();
       entry.write_depth = lca_write_depth;
     }
   });
@@ -155,29 +155,27 @@ void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
                              size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
     auto lca_depth = piston.rmq(entry.strand);
-    piston_t::iterator end = piston.end(); // TODO: optimize this?
-    auto end_depth = piston.rmq(end);
-    auto lca_write_depth = std::min(entry.write_depth, lca_depth);
+    piston_t::iterator end = piston.end();
+    auto end_depth = piston.get_endval();
+
     auto lca_access_depth = std::min(entry.access_depth, lca_depth);
-
-    if (lca_write_depth % 2 == 1) {
-      std::cout << "Write raced with previous write" << std::endl;
-    } else if (lca_access_depth % 2 == 1) {
-      std::cout << "Write raced with previous read" << std::endl;
-    }
-
-    if (lca_access_depth % 2) {
-      entry.access_depth = lca_access_depth;
-    } else {
+    if (__builtin_expect(lca_access_depth % 2 == 0, true)) {
       entry.strand = end;
       entry.access_depth = end_depth;
+      entry.write_depth = end_depth;
+      return;
     }
 
-    if (lca_write_depth % 2) {
-      entry.write_depth = lca_write_depth;
-    } else {
+    auto lca_write_depth = std::min(entry.write_depth, lca_depth);
+    if (lca_write_depth % 2 == 0) {
+      std::cout << "Write raced with previous read" << std::endl;
       entry.strand = end;
+      entry.access_depth = lca_access_depth;
       entry.write_depth = end_depth;
+    } else {
+      std::cout << "Write raced with previous write" << std::endl;
+      entry.access_depth = lca_access_depth;
+      entry.write_depth = lca_write_depth;
     }
   });
 }
