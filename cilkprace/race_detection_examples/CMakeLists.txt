@@ -10,6 +10,7 @@ set(all_tests_c
   cilksort
   fft
   fib
+  floyd_w
   heat
   lu
   matmul
