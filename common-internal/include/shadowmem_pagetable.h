@@ -132,7 +132,7 @@ public:
     for (uintptr_t idx = beg_idx; idx != end_idx; idx++) {
       // TODO: smarter walking of page table
       fn(idx * Granularity, std::apply(&decltype(pt)::template get_or_construct<Args...>,
-          std::tuple_cat(std::make_tuple(pt, idx), args)));
+          std::tuple_cat(std::tie(pt, idx), args)));
     }
   }
 };
