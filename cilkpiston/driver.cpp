@@ -4,7 +4,6 @@
 #include "driver.h"
 #include "race_info.h"
 #include "stack.h"
-#include "sptour.h"
 #include <csi/csi.h>
 #include <cstdarg>
 #include <cstdio>

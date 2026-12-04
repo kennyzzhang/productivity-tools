@@ -10,7 +10,6 @@
 #include "piston.h"
 #include "race_info.h"
 #include "stack.h"
-#include "sptour.h"
 #include <cilk/reducer>
 #include <shadowmem_pagetable.h>
 #include <cstdio>
@@ -24,6 +23,10 @@ extern bool CILKSAN_INITIALIZED;
 extern int level;
 
 //class SimpleShadowMem
+
+enum class sptype_t {
+  s = 0, p = 1
+};
 
 // Top-level class implementing the tool.
 class CilkSanImpl_t {
@@ -229,13 +232,13 @@ public:
   template <sptype_t nodetype>
   void advanceto() {
     DBG_TRACE(CALLBACK, "Advancing to %d\n", ++level);
-    // TODO: assert S or P
     piston.append_inc();
+    assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
   }
   template <sptype_t nodetype>
   void retreatfrom() {
     DBG_TRACE(CALLBACK, "Retreating from %d\n", level--);
-    // TODO: assert S or P
+    assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
     piston.append_dec();
   }
 
