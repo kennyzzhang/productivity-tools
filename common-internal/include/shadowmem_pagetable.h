@@ -78,6 +78,18 @@ public:
   Value& get_or_construct(uintptr_t idx, Args&&... args) {
     return table[idx];
   }
+
+  template<typename Fn, typename... Args>
+  __attribute__((always_inline))
+  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
+    uintptr_t tableidx = idx & ((1 << Width) - 1);
+    do {
+      fn(idx * granularity, table[tableidx]);
+      idx++;
+      tableidx = idx & ((1 << Width) - 1);
+    } while (tableidx && idx < endidx);
+  }
+
 };
 
 template<typename Value, int Width, int... NextWidths>
@@ -92,12 +104,24 @@ public:
   __attribute__((always_inline))
   Value& get_or_construct(uintptr_t idx, Args&&... args) {
     constexpr int nextlevels = (NextWidths + ...);
-    size_t tableidx = idx >> nextlevels;
+    uintptr_t tableidx = idx >> nextlevels;
     assert(tableidx >> Width == 0 && "Table index out of bounds") ;
 
-    size_t nextidx = idx & (((uintptr_t)1 << nextlevels) - 1);
+    uintptr_t nextidx = idx & (((uintptr_t)1 << nextlevels) - 1);
     return table[tableidx].get_or_construct(std::forward<Args>(args)...)
       .get_or_construct(nextidx, std::forward<Args>(args)...);
+  }
+
+  template<typename Fn, typename... Args>
+  __attribute__((always_inline))
+  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
+    constexpr int nextlevels = (NextWidths + ...);
+
+    uintptr_t tableidx = (idx >> nextlevels) & ((1 << Width) - 1);
+    do {
+      table[tableidx].get_or_construct(std::forward<Args>(args)...).for_each(idx, endidx, granularity, std::forward<Fn>(fn), std::forward<Args>(args)...);
+      tableidx = (idx >> nextlevels) & ((1 << Width) - 1);
+    } while (tableidx && idx < endidx);
   }
 };
 
@@ -130,11 +154,8 @@ public:
   void for_each(uintptr_t beg, uintptr_t end, Fn&& fn) {
     uintptr_t beg_idx = base::floordivgrain(beg);
     uintptr_t end_idx = base::ceildivgrain(end);
-//    #pragma unroll 2
-    for (uintptr_t idx = beg_idx; idx != end_idx; idx++) {
-      // TODO: smarter walking of page table
-      fn(idx * Granularity, std::apply(&decltype(pt)::template get_or_construct<Args...>,
-          std::tuple_cat(std::tie(pt, idx), args)));
-    }
+
+    std::apply(&decltype(pt)::template for_each<Fn, Args...>,
+        std::tuple_cat(std::forward_as_tuple(pt, beg_idx, end_idx, Granularity, std::forward<Fn>(fn)), args));
   }
 };
