@@ -38,7 +38,7 @@ public:
     uintptr_t blockptr : 56;
     unsigned subidx : 6;
 
-    template<typename T1, typename T2>
+    template <typename T1, typename T2>
     static T1 force_cast(T2 x) {
       T1 ret;
       *reinterpret_cast<T2*>(&ret) = x;

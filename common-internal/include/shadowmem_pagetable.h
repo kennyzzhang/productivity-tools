@@ -8,7 +8,7 @@ using size_t = std::size_t;
 
 #include "shadowmem.h"
 
-template<typename T, size_t N>
+template <typename T, size_t N>
 class fillable_array {
   union allow_uninitialized_t {
     allow_uninitialized_t () : allow_uninitialized() {}
@@ -19,7 +19,7 @@ class fillable_array {
   static_assert(alignof(arr.data) == alignof(T[N]));
 
 public:
-  template<typename... Args>
+  template <typename... Args>
   fillable_array(Args&&... args) {
     for (auto it = std::begin(arr.data); it != std::end(arr.data); it++) {
       new (it) T (std::forward<Args>(args)...);
@@ -37,7 +37,7 @@ public:
   }
 };
 
-template<typename Value>
+template <typename Value>
 class lazy_alloc_ptr {
   std::atomic<Value*> ptr{nullptr};
 
@@ -62,10 +62,10 @@ public:
   }
 };
 
-template<typename Value, int... Widths>
+template <typename Value, int... Widths>
 class page_table;
 
-template<typename Value, int Width>
+template <typename Value, int Width>
 class page_table<Value, Width> {
   fillable_array<Value, 1 << Width> table;
 
@@ -79,7 +79,7 @@ public:
     return table[idx];
   }
 
-  template<typename Fn, typename... Args>
+  template <typename Fn, typename... Args>
   __attribute__((always_inline))
   void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
     uintptr_t tableidx = idx & ((1 << Width) - 1);
@@ -92,7 +92,7 @@ public:
 
 };
 
-template<typename Value, int Width, int... NextWidths>
+template <typename Value, int Width, int... NextWidths>
 class page_table<Value, Width, NextWidths...> {
   lazy_alloc_ptr<page_table<Value, NextWidths...>> table[1 << Width] = {};
 
@@ -112,7 +112,7 @@ public:
       .get_or_construct(nextidx, std::forward<Args>(args)...);
   }
 
-  template<typename Fn, typename... Args>
+  template <typename Fn, typename... Args>
   __attribute__((always_inline))
   void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
     constexpr int nextlevels = (NextWidths + ...);
@@ -125,11 +125,11 @@ public:
   }
 };
 
-template<int...> struct IndexWidths {};
+template <int...> struct IndexWidths {};
 
-template<typename Value, size_t Granularity, typename IndexWidthsPack, typename ConstructorArgsPack = std::tuple<>> class shadowmem_pagetable;
+template <typename Value, size_t Granularity, typename IndexWidthsPack, typename ConstructorArgsPack = std::tuple<>> class shadowmem_pagetable;
 
-template<typename Value, size_t Granularity, int... Widths, typename... Args>
+template <typename Value, size_t Granularity, int... Widths, typename... Args>
 class shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>> : shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>> {
   using base = shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>>;
   page_table<Value, Widths...> pt;
@@ -149,7 +149,7 @@ public:
     }
   }
 
-  template<typename Fn>
+  template <typename Fn>
 //  __attribute__((always_inline)) inline
   void for_each(uintptr_t beg, uintptr_t end, Fn&& fn) {
     uintptr_t beg_idx = base::floordivgrain(beg);
