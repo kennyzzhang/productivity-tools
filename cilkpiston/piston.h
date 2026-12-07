@@ -165,7 +165,7 @@ public:
   }
 
 
-  val_t rmq(iterator beg) const;
+  val_t lca(iterator beg) const;
 
   void erase(iterator it) {
     //TODO: garbage collection
@@ -193,7 +193,7 @@ public:
 // Uses bzhi/shlx. ~8.9s
 
 //#pragma clang attribute push (__attribute__((target("sse4,lzcnt,bmi2"))), apply_to=function)
-inline piston_t::val_t piston_t::rmq(iterator beg) const {
+inline piston_t::val_t piston_t::lca(iterator beg) const {
   const leftblock_t& leftblock = *beg.get_block_it();
   unsigned subidx = beg.get_subidx();
 

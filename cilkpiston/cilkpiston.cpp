@@ -135,7 +135,7 @@ template <MAType_t type>
 void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
                             size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
-    auto lca_depth = piston.rmq(entry.strand);
+    auto lca_depth = piston.lca(entry.strand);
     auto lca_write_depth = std::min(entry.write_depth, lca_depth);
     if (__builtin_expect(lca_write_depth % 2 == 1, false)) {
       std::cout << "Read raced with previous write" << std::endl;
@@ -154,7 +154,7 @@ template <MAType_t type>
 void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
                              size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
-    auto lca_depth = piston.rmq(entry.strand);
+    auto lca_depth = piston.lca(entry.strand);
     piston_t::iterator end = piston.end();
     auto end_depth = piston.get_endval();
 

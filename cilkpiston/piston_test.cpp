@@ -16,7 +16,7 @@ int main() {
     int runningmin = std::numeric_limits<int>::max();
     for (int i = arr.size(); --i >= 0; ) {
       runningmin = std::min(runningmin, arr[i]);
-      assert(runningmin == test.rmq(iterators[i]));
+      assert(runningmin == test.lca(iterators[i]));
     }
   };
 
@@ -39,7 +39,7 @@ int main() {
   int iters = 100000000;
   for (int j = 0; j < iters; j++) {
     for (int i = 0; i < arr.size(); i++) {
-      ret += test.rmq(iterators[i]);
+      ret += test.lca(iterators[i]);
     }
   }
   auto end = std::chrono::steady_clock::now();
@@ -48,7 +48,7 @@ int main() {
 
   /*
   for (int j = 0; j < arr.size(); j++) {
-    std::cout << test.rmq(iterators[j]) << " ";
+    std::cout << test.lca(iterators[j]) << " ";
   }
   std::cout << std::endl;
   */
