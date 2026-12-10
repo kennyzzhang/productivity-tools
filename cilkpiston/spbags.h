@@ -39,6 +39,7 @@ public:
         other.ptr = nullptr;
       }
 
+      __attribute__((always_inline))
       ~ref_t() {
 //        if (ptr == nullptr) std::cout << "Ref " << this << " is null, destroying" << std::endl;
         if (ptr == nullptr) return;
