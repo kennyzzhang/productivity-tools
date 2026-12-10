@@ -12,6 +12,7 @@ template <typename T, size_t N>
 class fillable_array {
   union allow_uninitialized_t {
     allow_uninitialized_t () : allow_uninitialized() {}
+    ~allow_uninitialized_t () {}
     struct {} allow_uninitialized;
     T data[N];
   } arr;
@@ -20,9 +21,9 @@ class fillable_array {
 
 public:
   template <typename... Args>
-  fillable_array(Args&&... args) {
+  fillable_array(Args... args) {
     for (auto it = std::begin(arr.data); it != std::end(arr.data); it++) {
-      new (it) T (std::forward<Args>(args)...);
+      new (it) T (args...);
     }
   }
 
@@ -48,11 +49,11 @@ public:
   }
 
   template <typename... Args>
-  Value& get_or_construct(Args&&... args) {
+  Value& get_or_construct(Args... args) {
     Value* p = ptr.load(std::memory_order_acquire);
     if (__builtin_expect(p != nullptr, true)) return *p;
 
-    Value* new_val = new Value(std::forward<Args>(args)...);
+    Value* new_val = new Value(args...);
     if (ptr.compare_exchange_strong(p, new_val, std::memory_order_release, std::memory_order_acquire)) {
       return *new_val;
     } else {
@@ -71,17 +72,17 @@ class page_table<Value, Width> {
 
 public:
   template <typename... Args>
-  page_table(Args&&... args) : table(std::forward<Args>(args)...) {}
+  page_table(Args... args) : table(args...) {}
 
   template <typename... Args>
   __attribute__((always_inline))
-  Value& get_or_construct(uintptr_t idx, Args&&... args) {
+  Value& get_or_construct(uintptr_t idx, Args... args) {
     return table[idx];
   }
 
   template <typename Fn, typename... Args>
   __attribute__((always_inline))
-  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
+  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args... args) {
     uintptr_t tableidx = idx & ((1 << Width) - 1);
     do {
       fn(idx * granularity, table[tableidx]);
@@ -98,28 +99,28 @@ class page_table<Value, Width, NextWidths...> {
 
 public:
   template <typename... Args>
-  page_table(Args&&... args) {}
+  page_table(Args... args) {}
 
   template <typename... Args>
   __attribute__((always_inline))
-  Value& get_or_construct(uintptr_t idx, Args&&... args) {
+  Value& get_or_construct(uintptr_t idx, Args... args) {
     constexpr int nextlevels = (NextWidths + ...);
     uintptr_t tableidx = idx >> nextlevels;
     assert(tableidx >> Width == 0 && "Table index out of bounds") ;
 
     uintptr_t nextidx = idx & (((uintptr_t)1 << nextlevels) - 1);
-    return table[tableidx].get_or_construct(std::forward<Args>(args)...)
-      .get_or_construct(nextidx, std::forward<Args>(args)...);
+    return table[tableidx].get_or_construct(args...)
+      .get_or_construct(nextidx, args...);
   }
 
   template <typename Fn, typename... Args>
   __attribute__((always_inline))
-  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args&&... args) {
+  void for_each(uintptr_t& idx, uintptr_t endidx, uintptr_t granularity, Fn&& fn, Args... args) {
     constexpr int nextlevels = (NextWidths + ...);
 
     uintptr_t tableidx = (idx >> nextlevels) & ((1 << Width) - 1);
     do {
-      table[tableidx].get_or_construct(std::forward<Args>(args)...).for_each(idx, endidx, granularity, std::forward<Fn>(fn), std::forward<Args>(args)...);
+      table[tableidx].get_or_construct(args...).for_each(idx, endidx, granularity, std::forward<Fn>(fn), args...);
       tableidx = (idx >> nextlevels) & ((1 << Width) - 1);
     } while (tableidx && idx < endidx);
   }
@@ -132,13 +133,13 @@ template <typename Value, size_t Granularity, typename IndexWidthsPack, typename
 template <typename Value, size_t Granularity, int... Widths, typename... Args>
 class shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>> : shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>> {
   using base = shadowmem<shadowmem_pagetable<Value, Granularity, IndexWidths<Widths...>, std::tuple<Args...>>>;
-  page_table<Value, Widths...> pt;
   std::tuple<Args...> args;
+  page_table<Value, Widths...> pt;
 
 public:
   static constexpr uintptr_t vmem_shadow_granularity = Granularity;
 
-  shadowmem_pagetable(Args... args) : pt(std::forward<Args>(args)...), args(std::forward<Args>(args)...) {
+  shadowmem_pagetable(Args... args) : args(args...), pt(args...) {
     int total_width = (Widths + ...);
     if (vmem_shadow_granularity << total_width < (uintptr_t)1 << 48) {
       std::clog << "Warning: total page table width (0";

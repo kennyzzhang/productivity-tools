@@ -155,7 +155,7 @@ void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
                              size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
     auto lca_depth = piston.lca(entry.strand);
-    piston_t::iterator end = piston.end();
+    decltype(piston)::iterator end = piston.end();
     auto end_depth = piston.get_endval();
 
     auto lca_access_depth = std::min(entry.access_depth, lca_depth);

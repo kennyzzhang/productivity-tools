@@ -22,11 +22,11 @@ int main() {
 
   for (int i = 1; i < 10; i++) {
     if (dist(rng) <= 50) {
-	test.append_inc();
+	test.advance();
 	iterators.push_back(test.end());
 	arr.push_back(arr.back() + 1);
     } else {
-	test.append_dec();
+	test.retreat();
 	iterators.push_back(test.end());
 	arr.push_back(arr.back() - 1);
     }

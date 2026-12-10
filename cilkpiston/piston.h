@@ -94,7 +94,7 @@ private:
 
   void extend_leftblocks() {
     lastblock_subidx = 0;
-    // TODO: inherit this value of lastblock from append_inc/dec?
+    // TODO: inherit this value of lastblock from advance/retreat?
     const auto& lastblock = *std::prev(leftblocks.end());
     lastblockidx++;
     lastblocksmq = lastblock.endval;
@@ -138,7 +138,7 @@ public:
     return endval;
   }
 
-  void append_inc() {
+  void advance() {
     auto& lastblock = *std::prev(leftblocks.end());
     lastblock.smqbitarray |= 1ull << (block_bits - 1 - lastblock_subidx);
     lastblock.endval++;
@@ -149,7 +149,7 @@ public:
     }
   }
 
-  void append_dec() {
+  void retreat() {
     auto& lastblock = *std::prev(leftblocks.end());
     lastblock.smqbitarray &= lastblock.smqbitarray - 1;
     lastblock.endval--;

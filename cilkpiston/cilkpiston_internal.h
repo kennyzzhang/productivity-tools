@@ -8,6 +8,7 @@
 #include "hypertable.h"
 #include "locksets.h"
 #include "piston.h"
+#include "spbags.h"
 #include "race_info.h"
 #include "stack.h"
 #include <cilk/reducer>
@@ -232,14 +233,14 @@ public:
   template <sptype_t nodetype>
   void advanceto() {
     DBG_TRACE(CALLBACK, "Advancing to %d\n", ++level);
-    piston.append_inc();
+    piston.advance();
     assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
   }
   template <sptype_t nodetype>
   void retreatfrom() {
     DBG_TRACE(CALLBACK, "Retreating from %d\n", level--);
     assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
-    piston.append_dec();
+    piston.retreat();
   }
 
   // Memory actions
@@ -357,19 +358,20 @@ private:
   bool lockset_empty = true;
   LockSet_t lockset;
 
+  piston_t piston;
+//  spbags_t piston;
+
   struct shadow_entry {
-    piston_t::iterator strand;
-    piston_t::val_t write_depth;
-    piston_t::val_t access_depth;
-    shadow_entry(piston_t::iterator strand, piston_t::val_t write_depth, piston_t::val_t access_depth) :
+    decltype(piston)::iterator strand;
+    decltype(piston)::val_t write_depth;
+    decltype(piston)::val_t access_depth;
+    shadow_entry(decltype(piston)::iterator strand, decltype(piston)::val_t write_depth, decltype(piston)::val_t access_depth) :
       strand(strand), write_depth(write_depth), access_depth(access_depth) { }
   };
 
-  piston_t piston;
-
   // Shadow memory, which maps a memory address to its last reader and writer
   // and allocation.
-  shadowmem_pagetable<shadow_entry, 4, IndexWidths<16, 16, 16>, std::tuple<piston_t::iterator, piston_t::val_t, piston_t::val_t>> shadow_mem;
+  shadowmem_pagetable<shadow_entry, 4, IndexWidths<16, 16, 16>, std::tuple<decltype(piston)::iterator, decltype(piston)::val_t, decltype(piston)::val_t>> shadow_mem;
 
   // A map keeping track of races found, keyed by the larger instruction address
   // involved in the race.  Races that have same instructions that made the same
