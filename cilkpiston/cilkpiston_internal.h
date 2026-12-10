@@ -245,9 +245,11 @@ public:
 
   // Memory actions
   template <MAType_t type>
+  __attribute__((always_inline))
   void do_read(const csi_id_t id, uintptr_t addr, size_t len,
                unsigned alignment);
   template <MAType_t type>
+  __attribute__((always_inline))
   void do_write(const csi_id_t id, uintptr_t addr, size_t len,
                 unsigned alignment);
 
@@ -358,8 +360,8 @@ private:
   bool lockset_empty = true;
   LockSet_t lockset;
 
-  piston_t piston;
-//  spbags_t piston;
+//  piston_t piston;
+  spbags_t piston;
 
   struct shadow_entry {
     decltype(piston)::iterator strand;

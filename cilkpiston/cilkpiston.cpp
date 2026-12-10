@@ -132,6 +132,7 @@ void CilkSanImpl_t::record_free(uintptr_t addr, size_t mem_size,
 }
 
 template <MAType_t type>
+__attribute__((always_inline))
 void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
                             size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
@@ -142,6 +143,7 @@ void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
     }
     if (lca_depth % 2) {
       entry.access_depth = std::min(entry.access_depth, lca_depth);
+      entry.strand = spbags_t::bag_t::ref_t(&entry.strand.ptr->find());
     } else {
       entry.strand = piston.end();
       entry.access_depth = piston.get_endval();
@@ -151,6 +153,7 @@ void CilkSanImpl_t::do_read(const csi_id_t load_id, uintptr_t addr,
 }
 
 template <MAType_t type>
+__attribute__((always_inline))
 void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
                              size_t mem_size, unsigned alignment) {
   shadow_mem.for_each(addr, addr + mem_size, [&](uintptr_t addr, shadow_entry& entry){
@@ -174,6 +177,7 @@ void CilkSanImpl_t::do_write(const csi_id_t store_id, uintptr_t addr,
       entry.write_depth = end_depth;
     } else {
       std::cout << "Write raced with previous write" << std::endl;
+      entry.strand = spbags_t::bag_t::ref_t(&entry.strand.ptr->find());
       entry.access_depth = lca_access_depth;
       entry.write_depth = lca_write_depth;
     }
