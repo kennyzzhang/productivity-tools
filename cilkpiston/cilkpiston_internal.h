@@ -7,14 +7,17 @@
 #include "frame_data.h"
 #include "hypertable.h"
 #include "locksets.h"
-#include "piston.h"
-#include "spbags.h"
 #include "race_info.h"
 #include "stack.h"
 #include <cilk/reducer>
 #include <shadowmem_pagetable.h>
 #include <cstdio>
 #include <unordered_map>
+
+#include "piston.h"
+#include "spbags.h"
+#include "sparse_table.h"
+
 
 using cilk::reducer_base;
 using cilk::reducer_callbacks;
@@ -361,6 +364,7 @@ private:
   LockSet_t lockset;
 
 //  piston_t piston;
+//  sparse_table_t piston;
   spbags_t piston;
 
   struct shadow_entry {
