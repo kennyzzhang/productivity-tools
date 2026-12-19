@@ -90,10 +90,9 @@ __attribute__((always_inline)) static inline bool should_check() {
   return (instrumentation && (checking_disabled == 0));
 }
 
-extern Stack_t<uint8_t> parallel_execution;
-
 __attribute__((always_inline)) static inline bool is_execution_parallel() {
-  return parallel_execution.back();
+// TODO [kzz]: restore this functionality?
+  return true;
 }
 
 // Stack structures for keeping track of MAAP (May Access Alias in Parallel)

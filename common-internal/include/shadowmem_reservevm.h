@@ -26,10 +26,7 @@ public:
   shadowmem_reservevm() {
     shadowmem = (uintptr_t) mmap(nullptr, vmem_shadow_size, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if ((void*)shadowmem == MAP_FAILED) {
-      perror("SHADOW MEM");
-      _exit(1);
-    }
+    assert((void*)shadowmem != MAP_FAILED && "SHADOW MEM");
     shadowmem_end = shadowmem + vmem_shadow_size;
 #ifdef MADV_DONTDUMP
     // Keep the reservation out of core dumps. A dump otherwise writes the

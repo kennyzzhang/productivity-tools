@@ -7,25 +7,35 @@
 #include "frame_data.h"
 #include "hypertable.h"
 #include "locksets.h"
-#include "piston.h"
 #include "race_info.h"
 #include "stack.h"
 #include <cilk/reducer>
+#include <shadowmem_pagetable.h>
 #include <cstdio>
 #include <unordered_map>
+
+#include "piston.h"
+#include "spbags.h"
+#include "sparse_table.h"
+
 
 using cilk::reducer_base;
 using cilk::reducer_callbacks;
 
 extern bool CILKSAN_INITIALIZED;
 
-// Forward declarations
-class PistonShadowMem;
+extern int level;
+
+//class SimpleShadowMem
+
+enum class sptype_t {
+  s = 0, p = 1
+};
 
 // Top-level class implementing the tool.
 class CilkSanImpl_t {
 public:
-  CilkSanImpl_t() : color_report(ColorizeReports()) {
+  CilkSanImpl_t() : shadow_mem(piston.end(), 0, 0), color_report(ColorizeReports()) {
     CILKSAN_INITIALIZED = true;
   }
   ~CilkSanImpl_t();
@@ -100,10 +110,6 @@ public:
     // If this is a loop frame, assume we're not locally synced.
     if (isLoopFrame(f->frame_data))
       return false;
-    // Otherwise check if this frame has spawns that have not been synced.
-    for (unsigned i = 0; i < FrameData_t::MAX_SYNC_REG; ++i)
-      if (f->sync_base[i] >= 0)
-        return false;
     return true;
   }
 
@@ -226,29 +232,27 @@ public:
 
   void reduce_local_views();
 
-  // Control-flow actions
-  void do_enter(unsigned num_sync_reg);
-  void do_enter_helper(unsigned num_sync_reg);
-  void do_detach();
-  void do_spawn_prepare(unsigned sync_reg);
-  void do_detach_continue(unsigned sync_reg);
-  void do_loop_begin() { start_new_loop = true; }
-  void do_loop_iteration_begin(unsigned num_sync_reg);
-  void do_loop_iteration_end();
-  void do_loop_end(unsigned sync_reg);
-  bool in_loop() const {
-    return isLoopFrame(frame_stack.head()->frame_data);
+  // SP hooks (should replace control flow actions  below)
+  template <sptype_t nodetype>
+  void advanceto() {
+    DBG_TRACE(CALLBACK, "Advancing to %d\n", ++level);
+    piston.advance();
+    assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
   }
-  bool handle_loop() const { return in_loop() || start_new_loop; }
-  void do_sync(unsigned sync_reg);
-  void do_return();
-  void do_leave(unsigned sync_reg);
+  template <sptype_t nodetype>
+  void retreatfrom() {
+    DBG_TRACE(CALLBACK, "Retreating from %d\n", level--);
+    assert(piston.get_endval() % 2 == static_cast<int>(nodetype));
+    piston.retreat();
+  }
 
   // Memory actions
   template <MAType_t type>
+  __attribute__((always_inline))
   void do_read(const csi_id_t id, uintptr_t addr, size_t len,
                unsigned alignment);
   template <MAType_t type>
+  __attribute__((always_inline))
   void do_write(const csi_id_t id, uintptr_t addr, size_t len,
                 unsigned alignment);
 
@@ -362,31 +366,21 @@ private:
   bool lockset_empty = true;
   LockSet_t lockset;
 
-  // Shadow memory, which maps a memory address to its last reader and writer.
-  PistonShadowMem *shadow_memory = nullptr;
+//  piston_t piston;
+//  sparse_table_t piston;
+  spbags_t piston;
 
-  // PISTON: the depths of the Euler tour of the SP-tree so far.  S nodes sit
-  // at even depths and P nodes at odd depths, so an earlier access is
-  // logically parallel with the current strand iff the minimum depth since
-  // that access is odd.
-  piston_t piston;
-  int32_t depth = 0;
+  struct shadow_entry {
+    decltype(piston)::iterator strand;
+    decltype(piston)::val_t write_depth;
+    decltype(piston)::val_t access_depth;
+    shadow_entry(decltype(piston)::iterator strand, decltype(piston)::val_t write_depth, decltype(piston)::val_t access_depth) :
+      strand(strand), write_depth(write_depth), access_depth(access_depth) { }
+  };
 
-  inline void step_in() {
-    piston.append_inc();
-    ++depth;
-  }
-  inline void step_out() {
-    piston.append_dec();
-    --depth;
-  }
-  inline void unwind_to(int32_t target) {
-    while (depth > target)
-      step_out();
-  }
-  inline bool parallel_with_current(piston_t::iterator pos) const {
-    return piston.rmq(pos) & 1;
-  }
+  // Shadow memory, which maps a memory address to its last reader and writer
+  // and allocation.
+  shadowmem_pagetable<shadow_entry, 4, IndexWidths<16, 16, 16>, std::tuple<decltype(piston)::iterator, decltype(piston)::val_t, decltype(piston)::val_t>> shadow_mem;
 
   // A map keeping track of races found, keyed by the larger instruction address
   // involved in the race.  Races that have same instructions that made the same

@@ -16,19 +16,19 @@ int main() {
     int runningmin = std::numeric_limits<int>::max();
     for (int i = arr.size(); --i >= 0; ) {
       runningmin = std::min(runningmin, arr[i]);
-      assert(runningmin == test.rmq(iterators[i]));
+      assert(runningmin == test.lca(iterators[i]));
     }
   };
 
   for (int i = 1; i < 10; i++) {
     if (dist(rng) <= 50) {
-	test.append_inc();
-	iterators.push_back(test.end());
-	arr.push_back(arr.back() + 1);
+        test.advance();
+        iterators.push_back(test.end());
+        arr.push_back(arr.back() + 1);
     } else {
-	test.append_dec();
-	iterators.push_back(test.end());
-	arr.push_back(arr.back() - 1);
+        test.retreat();
+        iterators.push_back(test.end());
+        arr.push_back(arr.back() - 1);
     }
   }
 
@@ -39,7 +39,7 @@ int main() {
   int iters = 100000000;
   for (int j = 0; j < iters; j++) {
     for (int i = 0; i < arr.size(); i++) {
-      ret += test.rmq(iterators[i]);
+      ret += test.lca(iterators[i]);
     }
   }
   auto end = std::chrono::steady_clock::now();
@@ -48,7 +48,7 @@ int main() {
 
   /*
   for (int j = 0; j < arr.size(); j++) {
-    std::cout << test.rmq(iterators[j]) << " ";
+    std::cout << test.lca(iterators[j]) << " ";
   }
   std::cout << std::endl;
   */

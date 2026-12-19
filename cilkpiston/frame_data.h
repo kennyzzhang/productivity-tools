@@ -124,15 +124,7 @@ struct FrameData_t {
   // This function, not the FrameData_t constructor, is the primary way in which
   // frames are initialized.  Remember to update this function whenever new
   // fields are added.
-  inline void init_new_function(int32_t depth) {
-    entry_depth = depth;
-    exit_decs = 0;
-    clear_sync_bases();
-  }
-
-  void clear_sync_bases() {
-    for (unsigned i = 0; i < MAX_SYNC_REG; ++i)
-      sync_base[i] = -1;
+  inline void init_new_function() {
   }
 
   bool in_continuation() const { return InContin != 0; }

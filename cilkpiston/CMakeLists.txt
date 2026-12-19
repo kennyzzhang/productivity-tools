@@ -18,6 +18,7 @@ set(CILKPISTON_BITCODE_SOURCE
 set(CILKPISTON_RR_FILES
   rr_commands.py)
 
+include_directories(${CILKTOOLS_SOURCE_DIR}/common-internal/include)
 include_directories(${CILKTOOLS_SOURCE_DIR}/include)
 
 set(CILKPISTON_CFLAGS ${SANITIZER_COMMON_CFLAGS})

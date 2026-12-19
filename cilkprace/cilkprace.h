@@ -67,14 +67,15 @@ enum class free_site_t { free, realloc, free_call, realloc_call };
 
 class CilkpraceImpl_t {
   shadowmem_reservevm<shadow_label, CILKPRACE_GRANULARITY> shadow_mem;
-  // Never destroyed: frees keep coming during exit.
-  heap_sizes_t &heap_sizes = *new heap_sizes_t;
-
 // Assuming shadow_label is 2^10 bytes, pointers are 2^3 bytes,
 // and virtual addresses are 48 bits.
 // Granularity 4 means 46 bits in page table.
-//  shadowmem_pagetable<shadow_label, 4, 27, 19> shadow_mem;
-//  shadowmem_pagetable<shadow_label, 4, 18, 18, 10> shadow_mem;
+//  shadowmem_pagetable<shadow_label, 4, IndexWidths<27, 19>, std::tuple<>> shadow_mem;
+//  shadowmem_pagetable<shadow_label, 4, IndexWidths<17, 17, 12>> shadow_mem;
+
+  // Never destroyed: frees keep coming during exit.
+  heap_sizes_t &heap_sizes = *new heap_sizes_t;
+
   bool ignore_stdlib_races;
 
 #if CILKPRACE_ADAPTIVE_GRANULE
